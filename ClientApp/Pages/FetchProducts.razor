@@ -1,0 +1,139 @@
+@page "/fetchproducts"
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject ILogger<FetchProducts>? Logger
+
+<h3>Product List</h3>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="text-danger">@errorMessage</div>
+}
+
+@if (isLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <ul>
+        @if (products != null && products.Length > 0)
+        {
+            foreach (var product in products)
+            {
+                <li>@product.Name - $@product.Price</li>
+            }
+        }
+        else
+        {
+            <li>No products found.</li>
+        }
+    </ul>
+}
+
+@code {
+    private Product[]? products;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    // Simple in-memory cache to avoid redundant API calls during the user's session.
+    // Copilot suggested adding caching to reduce unnecessary network traffic and improve perceived performance.
+    private static readonly Dictionary<string, (DateTime fetched, Product[] items)> _cache = new();
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        // Timeout for the API call
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+    // Try a relative call first (works when API is same origin). If that fails, fall back to localhost server URL for dev.
+    var relativeApi = "/api/productlist";
+    var fallbackApi = "http://localhost:5000/api/productlist"; // development fallback
+
+        async Task<bool> TryLoad(string url)
+        {
+            // Check local in-memory cache first (avoid redundant calls within TTL)
+            if (_cache.TryGetValue(url, out var entry) && DateTime.UtcNow - entry.fetched < CacheTtl)
+            {
+                products = entry.items;
+                Logger?.LogInformation("Loaded products from in-memory cache for {Url}", url);
+                return true;
+            }
+            try
+            {
+                using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                var response = await Http.GetAsync(url, requestCts.Token);
+                response.EnsureSuccessStatusCode();
+
+                var json = await response.Content.ReadAsStringAsync(requestCts.Token);
+                try
+                {
+                    products = JsonSerializer.Deserialize<Product[]>(json, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+
+                    if (products == null)
+                    {
+                        products = Array.Empty<Product>();
+                    }
+
+                    // Store in cache
+                    _cache[url] = (DateTime.UtcNow, products);
+
+                    return true;
+                }
+                catch (JsonException jex)
+                {
+                    // Malformed JSON
+                    Logger?.LogError(jex, "Failed to deserialize products JSON from {Url}", url);
+                    errorMessage = "Received invalid data from the server.";
+                    return false;
+                }
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                errorMessage = "Request timed out. Please try again.";
+                Logger?.LogWarning("Products API request timed out for {Url}", url);
+                return false;
+            }
+            catch (HttpRequestException ex)
+            {
+                // network or non-success status code
+                Logger?.LogWarning(ex, "HTTP request failed for {Url}", url);
+                errorMessage = "Failed to reach the products service.";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogError(ex, "Unexpected error calling products API {Url}", url);
+                errorMessage = "An unexpected error occurred while loading products.";
+                return false;
+            }
+        }
+
+        // Try relative path first
+        var ok = await TryLoad(relativeApi);
+        if (!ok)
+        {
+            // Fallback: try explicit server URL (useful when running client and server separately during dev)
+            Logger?.LogInformation("Falling back to {Fallback}", fallbackApi);
+            await TryLoad(fallbackApi);
+        }
+
+        isLoading = false;
+    }
+
+    public class Product
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public double Price { get; set; }
+        public int Stock { get; set; }
+    }
+}
