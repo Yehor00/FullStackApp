@@ -46,13 +46,13 @@ Copilot improved speed by suggesting concrete code snippets that required small 
 1. Build the solution:
 
 ```powershell
-dotnet build "C:\ProgramYehor\projects\FullStackApp\FullStackSolution.sln"
+dotnet build "...\FullStackApp\FullStackSolution.sln"
 ```
 
 2. Run the server (interactive terminal):
 
 ```powershell
-dotnet run --project "C:\ProgramYehor\projects\FullStackApp\ServerApp" --no-launch-profile --urls "http://localhost:5000"
+dotnet run --project "...\FullStackApp\ServerApp" --no-launch-profile --urls "http://localhost:5000"
 ```
 
 3. Test using Postman or PowerShell:
