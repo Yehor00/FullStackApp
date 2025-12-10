@@ -1,6 +1,5 @@
 # FullStackApp
 
-# Reflection: Using Copilot to Fix and Improve InventoryHub Integration
 
 This document summarizes the changes made across the front-end and back-end, how Copilot helped, and lessons learned.
 
